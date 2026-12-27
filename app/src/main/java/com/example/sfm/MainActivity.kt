@@ -23,6 +23,9 @@ object Native {
   external fun reset(dir: String, threads: Int, objectOnly: Boolean)
   external fun frame(y: ByteBuffer, w: Int, h: Int, stride: Int, focalPx: Float, maxFeatures: Int): FloatArray
   external fun export(): Int
+  external fun clearMarks()
+  external fun pick(x: Float, y: Float): FloatArray
+  external fun marks(focalPx: Float): FloatArray
 }
 
 class MainActivity : ComponentActivity() {
@@ -34,6 +37,10 @@ class MainActivity : ComponentActivity() {
   private var running = false
   private var objectMode = false
   private var motionMode = false
+  private val trainer by lazy { Trainer(File(filesDir, "model.json")) }
+  @Volatile private var tap: Pair<Float, Float>? = null
+  @Volatile private var teaching = false
+  private val chosen = ArrayList<FloatArray>()
   private var count = 0
   private val ask = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
     if (it) startCamera() else finish()
@@ -61,8 +68,45 @@ class MainActivity : ComponentActivity() {
       Motion.reset(); overlay.data = null; motionMode = true; running = true
     } }
     button("My scans") { showScans() }
-    setContentView(FrameLayout(this).apply { addView(preview); addView(this@MainActivity.overlay); addView(bar, FrameLayout.LayoutParams(-2, -2)) })
+    button("Teach AI") { teaching = true; toast("Start a scan, then tap the object") }
+    button("Export GLB") { worker.execute {
+      val ply = File(getExternalFilesDir(null), "scan/map.ply")
+      toast(try { if (Native.export() > 0) exportGlb(this, ply) else "No map points yet" }
+        catch (e: Exception) { "Export failed: ${e.message}" })
+    } }
+    button("Push model") { askGitHub() }
+    overlay.setOnTouchListener { v, e ->
+      if (e.action == MotionEvent.ACTION_DOWN) {
+        val w = minOf(v.width.toFloat(), v.height * 4f / 3); val h = w * 3 / 4
+        val x = (e.x - (v.width - w) / 2) / w; val y = (e.y - (v.height - h) / 2) / h
+        if (x in 0f..1f && y in 0f..1f) tap = x to y
+      }
+      true
+    }
+    setContentView(FrameLayout(this).apply { addView(preview); addView(this@MainActivity.overlay); addView(HorizontalScrollView(context).apply { addView(bar) }, FrameLayout.LayoutParams(-2, -2)) })
     ask.launch(Manifest.permission.CAMERA)
+  }
+
+  private fun toast(s: String) = runOnUiThread { Toast.makeText(this, s, Toast.LENGTH_LONG).show() }
+
+  private fun askLabel(feat: FloatArray) {
+    val name = EditText(this).apply { hint = "Object name" }
+    android.app.AlertDialog.Builder(this).setView(name).setPositiveButton("Train") { _, _ ->
+      val label = name.text.toString().trim()
+      if (label.isNotEmpty()) worker.execute { toast(trainer.add(label, feat)) }
+    }.show()
+  }
+
+  private fun askGitHub() {
+    val prefs = getSharedPreferences("gh", MODE_PRIVATE)
+    val repo = EditText(this).apply { hint = "user/repo"; setText(prefs.getString("repo", "")) }
+    val token = EditText(this).apply { hint = "GitHub token"; inputType = 129; setText(prefs.getString("token", "")) }
+    val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(repo); addView(token) }
+    android.app.AlertDialog.Builder(this).setView(box).setPositiveButton("Push") { _, _ ->
+      val r = repo.text.toString().trim(); val t = token.text.toString().trim()
+      prefs.edit().putString("repo", r).putString("token", t).apply()
+      worker.execute { toast(try { pushToGitHub(r, t, trainer.json(false)) } catch (e: Exception) { "Push failed: ${e.message}" }) }
+    }.show()
   }
 
   private fun showScans() {
@@ -77,6 +121,7 @@ class MainActivity : ComponentActivity() {
 
   private fun newScan() {
     motionMode = false; overlay.motion = null
+    chosen.clear(); Native.clearMarks()
     val dir = File(getExternalFilesDir(null), "scan")
     dir.deleteRecursively(); File(dir, "images").mkdirs()
     Native.reset(dir.path, device.threads, objectMode)
@@ -114,6 +159,25 @@ class MainActivity : ComponentActivity() {
     }
     val out = Native.frame(y.buffer, img.width, img.height, y.rowStride, focalRatio * img.width, device.features)
     val ms = SystemClock.elapsedRealtime() - t
+    tap?.let { (x, ty) ->
+      tap = null
+      val feat = trainer.features(y.buffer, y.rowStride, img.width, img.height, x, ty)
+      if (teaching) { teaching = false; runOnUiThread { askLabel(feat) } }
+      else {
+        val p = Native.pick(x, ty)
+        var text = trainer.predict(feat)
+        if (p.isNotEmpty()) {
+          chosen.add(p); text += "  point ${chosen.size} selected"
+          if (chosen.size > 1) {
+            val q = chosen[chosen.size - 2]
+            val d = kotlin.math.sqrt((0..2).sumOf { ((p[it] - q[it]) * (p[it] - q[it])).toDouble() })
+            text += "  distance %.2f map units".format(d)
+          }
+        } else text += "  no mapped point there"
+        overlay.note = text
+      }
+    }
+    overlay.marks = Native.marks(focalRatio * img.width)
     device.update(ms)
     overlay.data = out
     overlay.info = "${img.width}x${img.height}  $ms ms  max ${device.features}${if (device.hot) "  HOT" else ""}"
@@ -127,6 +191,8 @@ class Overlay(c: Context) : View(c) {
   @Volatile var data: FloatArray? = null
   @Volatile var info = ""
   @Volatile var box = false
+  @Volatile var note = ""
+  @Volatile var marks = FloatArray(0)
   @Volatile var motion: FloatArray? = null
   private val p = Paint().apply { textSize = 36f }
 
@@ -143,6 +209,9 @@ class Overlay(c: Context) : View(c) {
       c.drawRect(x0 + w * .2f, y0 + h * .2f, x0 + w * .8f, y0 + h * .8f, p)
       p.style = Paint.Style.FILL
     }
+    p.color = Color.MAGENTA
+    for (i in 0 until marks.size / 2) c.drawCircle(x0 + marks[2 * i] * w, y0 + marks[2 * i + 1] * h, 14f, p)
+    c.drawText(note, 20f, height - 70f, p)
     val n = d[1].toInt(); val shown = d[3].toInt()
     for (i in 0 until n) {
       val k = 4 + i * 3

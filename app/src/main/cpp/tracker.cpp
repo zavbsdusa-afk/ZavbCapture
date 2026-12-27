@@ -147,3 +147,31 @@ JNI(jint, export)(JNIEnv*, jobject) {
   }
   return f.good() ? (jint)S.map.size() : -1;
 }
+
+static vector<int> picked; // map point ids chosen by tapping
+
+JNI(void, clearMarks)(JNIEnv*, jobject) { picked.clear(); }
+
+JNI(jfloatArray, pick)(JNIEnv* e, jobject, jfloat nx, jfloat ny) {
+  Point2f p(nx * S.prev.cols, ny * S.prev.rows); double best = S.prev.cols * 0.06; int id = -1;
+  for (auto& t : S.tracks) if (t.id >= 0 && norm(t.px - p) < best) { best = norm(t.px - p); id = t.id; }
+  jfloatArray a = e->NewFloatArray(id < 0 ? 0 : 3);
+  if (id >= 0) { picked.push_back(id); e->SetFloatArrayRegion(a, 0, 3, &S.map[id].x); }
+  return a;
+}
+
+// screen positions of the chosen points in the current camera view
+JNI(jfloatArray, marks)(JNIEnv* e, jobject, jfloat f) {
+  vector<float> out;
+  if (S.status == 1) {
+    Matx34d P = pose(S.rvec, S.tvec);
+    for (int id : picked) {
+      if (id >= (int)S.map.size()) continue;
+      Vec3d c = P * Vec4d(S.map[id].x, S.map[id].y, S.map[id].z, 1);
+      if (c[2] <= 0) continue;
+      out.push_back(float(f * c[0] / c[2] / S.prev.cols + 0.5)); out.push_back(float(f * c[1] / c[2] / S.prev.rows + 0.5));
+    }
+  }
+  jfloatArray a = e->NewFloatArray(out.size()); e->SetFloatArrayRegion(a, 0, out.size(), out.data());
+  return a;
+}

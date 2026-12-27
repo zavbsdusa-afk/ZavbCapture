@@ -1,0 +1,31 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shape2Mesh AI</title>
+<style>body{background:#17181b;color:#eee;font:15px sans-serif;max-width:640px;margin:auto;padding:16px}
+#drop{border:1px dashed #666;border-radius:12px;padding:24px;text-align:center;display:block}
+#wrap{position:relative;margin:12px 0}img{width:100%;display:block}
+.b{position:absolute;border:2px solid #0ff;color:#0ff;font-size:12px}.b.on{border-color:#ff9f43;color:#ff9f43}
+button{background:#ff9f43;border:0;border-radius:8px;padding:12px 20px}</style>
+<h2>Shape2Mesh AI</h2><label id="drop">Tap or drop a JPG, PNG or WEBP<input id="f" type="file" accept="image/jpeg,image/png,image/webp" hidden></label>
+<div id="wrap"></div><button id="go" disabled>Generate 3D model</button><p id="s"></p>
+<script>
+const $=id=>document.getElementById(id); let file, box='';
+async function api(u,f){const o=f?{method:'POST',body:new FormData()}:{}; if(f)o.body.append('file',f);
+  const r=await fetch(u,o); if(!r.ok)throw new Error('Server error '+r.status); return r.json();}
+async function pick(f){ if(!f)return; file=f; box=''; $('wrap').innerHTML=''; const i=new Image(); i.src=URL.createObjectURL(f); $('wrap').append(i);
+  $('go').disabled=false; $('s').textContent='Detecting objects…';
+  try{const d=await api('/detect',f); if(f!==file)return;
+    for(const o of d.objects){const b=document.createElement('div'), [x,y,X,Y]=o.box; b.className='b';
+      b.style.cssText=`left:${x*100}%;top:${y*100}%;width:${(X-x)*100}%;height:${(Y-y)*100}%`;
+      b.textContent=`${o.label} ${Math.round(o.confidence*100)}%`;
+      b.onclick=()=>{box=o.box.join(','); document.querySelectorAll('.b').forEach(e=>e.classList.toggle('on',e===b));}; $('wrap').append(b);}
+    $('s').textContent=d.objects.length?'Tap a box to choose the object':'No known object; the centre will be used';
+  }catch(e){$('s').textContent=e.message;}}
+$('f').onchange=e=>pick(e.target.files[0]);
+ondragover=e=>e.preventDefault(); ondrop=e=>{e.preventDefault(); pick(e.dataTransfer.files[0]);};
+$('go').onclick=async()=>{ $('go').disabled=true;
+  try{const {id}=await api('/jobs?box='+box,file);
+    for(;;){const j=await api('/jobs/'+id); $('s').textContent=j.stage;
+      if(j.state==='done'){location.href='/viewer/'+id;return;} if(j.state==='error')break;
+      await new Promise(r=>setTimeout(r,1500));}
+  }catch(e){$('s').textContent=e.message;} $('go').disabled=false;};
+</script>

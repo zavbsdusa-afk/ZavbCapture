@@ -30,6 +30,9 @@ def objects(model, img):
     r = model(img, verbose=False)[0]
     return [{"label": r.names[int(b.cls)], "confidence": float(b.conf), "box": b.xyxyn[0].tolist()} for b in r.boxes]
 
+@app.get("/", response_class=HTMLResponse)
+def home(): return (Path(__file__).parent / "index.html").read_text()
+
 @app.post("/detect")
 async def detect(file: UploadFile = File(...)):
     img = await read(file)
@@ -42,14 +45,14 @@ def shape_of(mask):
     if 4 * np.pi * cv2.contourArea(c) / (p * p + 1e-9) > 0.82: return "circle-like"
     return {3: "triangle-like", 4: "quadrilateral"}.get(n, f"irregular ({n} corners)")
 
-def run(job, img):
+def run(job, img, box=""):
     d = ROOT / job
     def stage(s): jobs[job]["stage"] = s
     try:
         stage("Detecting objects"); found = objects(yolo, img); w, h = img.size
         stage("Segmenting")
-        if found:  # largest detection is the subject
-            x = max(found, key=lambda o: (o["box"][2]-o["box"][0]) * (o["box"][3]-o["box"][1]))["box"]
+        if box or found:  # chosen box, else the largest detection
+            x = [float(v) for v in box.split(",")] if box else max(found, key=lambda o: (o["box"][2]-o["box"][0]) * (o["box"][3]-o["box"][1]))["box"]
             r = sam(img, bboxes=[[x[0]*w, x[1]*h, x[2]*w, x[3]*h]], verbose=False)[0]
         else:
             r = sam(img, points=[[w/2, h/2]], labels=[1], verbose=False)[0]
@@ -67,6 +70,11 @@ def run(job, img):
             mesh = tsr.extract_mesh(tsr([square], device=dev), True, resolution=256)[0]
         mesh.apply_transform(trimesh.transformations.rotation_matrix(-np.pi/2, [1, 0, 0]))
         mesh.apply_transform(trimesh.transformations.rotation_matrix(np.pi/2, [0, 1, 0]))
+        stage("Cleaning mesh")
+        mesh.merge_vertices()
+        mesh.update_faces(mesh.nondegenerate_faces()); mesh.update_faces(mesh.unique_faces())
+        mesh.remove_unreferenced_vertices()
+        trimesh.smoothing.filter_taubin(mesh, iterations=8); mesh.fix_normals()
         mesh.export(d / "model.glb")
         info = {"objects": [o["label"] for o in found], "outline": shape_of(mask),
                 "vertices": len(mesh.vertices), "faces": len(mesh.faces),
@@ -77,10 +85,10 @@ def run(job, img):
         jobs[job] = {"state": "error", "stage": f"Failed: {e}"}
 
 @app.post("/jobs")
-async def create(file: UploadFile = File(...)):
+async def create(file: UploadFile = File(...), box: str = ""):
     img = await read(file); job = uuid.uuid4().hex
     (ROOT / job).mkdir(); jobs[job] = {"state": "queued", "stage": "Queued"}
-    pool.submit(run, job, img)
+    pool.submit(run, job, img, box)
     return {"id": job}
 
 def check(job):
