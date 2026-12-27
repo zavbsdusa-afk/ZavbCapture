@@ -95,21 +95,41 @@ class TrainActivity : ComponentActivity() {
     val labels = samples.map { it.label }.distinct()
     if (labels.size < 2) { say("Add at least two classes"); return@job }
     say("Training…")
-    val held = samples.filterIndexed { i, _ -> i % 5 == 4 }
-    val kept = samples.filterIndexed { i, _ -> i % 5 != 4 }
-    var score = "add more photos to measure accuracy"
-    if (held.isNotEmpty() && kept.map { it.label }.distinct().size == labels.size) {
+    // every 5th photo of each class is held out for evaluation
+    val held = samples.groupBy { it.label }.values.flatMap { g -> g.filterIndexed { i, _ -> i % 5 == 4 } }
+    val kept = samples.filter { it !in held }
+    var score = "Add at least 5 photos per class to measure accuracy"
+    if (held.isNotEmpty()) {
       val trial = Head(labels, kept)
-      score = "${held.count { trial.best(it.x).first == it.label }}/${held.size} held-out photos correct"
+      val m = Array(labels.size) { IntArray(labels.size) }
+      for (x in held) m[labels.indexOf(x.label)][labels.indexOf(trial.best(x.x).first)]++
+      val right = labels.indices.sumOf { m[it][it] }
+      score = "Accuracy $right/${held.size} on held-out photos\n\nConfusion matrix (row = true, column = guess)\n" +
+        labels.indices.joinToString("\n") { r -> "${labels[r]}: ${m[r].joinToString("  ")}" } + "\n\n" +
+        labels.indices.joinToString("\n") { c ->
+          val predicted = m.sumOf { it[c] }; val actual = m[c].sum()
+          fun pct(n: Int, d: Int) = if (d == 0) "n/a" else "${n * 100 / d}%"
+          "${labels[c]}: precision ${pct(m[c][c], predicted)}, recall ${pct(m[c][c], actual)}"
+        }
     }
     head = Head(labels, samples)
-    say("Trained: $score")
+    say("Trained\n$score")
+  }
+
+  private fun modelJson(h: Head) = JSONObject().put("backbone", "mobilenet_v3_small").put("labels", JSONArray(h.labels))
+    .put("weights", JSONArray(h.w.map { r -> JSONArray(r.map { it.toDouble() }) })).toString()
+
+  private fun saveModel() = job {
+    val h = head ?: return@job say("Train first")
+    val values = android.content.ContentValues().apply { put(android.provider.MediaStore.Downloads.DISPLAY_NAME, "classifier.json") }
+    val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
+    contentResolver.openOutputStream(uri)!!.use { it.write(modelJson(h).toByteArray()) }
+    say("Saved to Downloads")
   }
 
   private fun push(repo: String, token: String) = job {
     val h = head ?: return@job say("Train first")
-    val model = JSONObject().put("backbone", "mobilenet_v3_small").put("labels", JSONArray(h.labels))
-      .put("weights", JSONArray(h.w.map { r -> JSONArray(r.map { it.toDouble() }) })).toString()
+    val model = modelJson(h)
     fun open(method: String) = (URL("https://api.github.com/repos/$repo/contents/models/classifier.json")
       .openConnection() as HttpURLConnection).apply {
       requestMethod = method; connectTimeout = 8000; readTimeout = 30000
@@ -137,6 +157,7 @@ class TrainActivity : ComponentActivity() {
     button("Test a photo") { if (head == null) say("Train first") else { testing = true; gallery.launch("image/*") } }
     val repo = field("GitHub user/repo")
     val token = field("GitHub token").apply { inputType = 129 }
+    button("Save model to Downloads") { saveModel() }
     button("Push model to GitHub") { push(repo.text.toString().trim(), token.text.toString().trim()) }
     button("Delete this class") { val l = name.text.toString().trim(); job { samples.removeAll { it.label == l }; head = null; save(); say(counts()) } }
     status = TextView(this).apply { textSize = 18f; root.addView(this) }

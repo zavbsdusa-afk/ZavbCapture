@@ -17,6 +17,7 @@ android {
   kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
+  implementation("com.google.mediapipe:tasks-vision:0.10.14")
   implementation(platform("androidx.compose:compose-bom:2024.06.00"))
   implementation("androidx.compose.material3:material3")
   implementation("androidx.activity:activity-compose:1.9.0")

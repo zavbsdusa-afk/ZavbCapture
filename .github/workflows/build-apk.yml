@@ -15,6 +15,7 @@ jobs:
       - run: |
           mkdir -p trainer/src/main/assets
           curl -fL -o trainer/src/main/assets/mobilenet_v3_small.tflite https://storage.googleapis.com/mediapipe-models/image_embedder/mobilenet_v3_small/float32/latest/mobilenet_v3_small.tflite
+          mkdir -p app/src/main/assets && cp trainer/src/main/assets/*.tflite app/src/main/assets/
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:

@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
     button("Motion tracking") { worker.execute {
       Motion.reset(); overlay.data = null; motionMode = true; running = true
     } }
-    button("My scans") { showScans() }
+    button("Projects") { showProjects() }
     button("Teach AI") { teaching = true; toast("Start a scan, then tap the object") }
     button("Export GLB") { worker.execute {
       val ply = File(getExternalFilesDir(null), "scan/map.ply")
@@ -107,16 +107,6 @@ class MainActivity : ComponentActivity() {
       prefs.edit().putString("repo", r).putString("token", t).apply()
       worker.execute { toast(try { pushToGitHub(r, t, trainer.json(false)) } catch (e: Exception) { "Push failed: ${e.message}" }) }
     }.show()
-  }
-
-  private fun showScans() {
-    val files = File(getExternalFilesDir(null), "projects").listFiles()?.sortedDescending() ?: emptyList()
-    if (files.isEmpty()) { Toast.makeText(this, "No saved scans", Toast.LENGTH_SHORT).show(); return }
-    android.app.AlertDialog.Builder(this).setTitle("My scans")
-      .setItems(files.map { it.name }.toTypedArray()) { _, i ->
-        val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
-        dialog.setContentView(CloudView(this, files[i])); dialog.show()
-      }.show()
   }
 
   private fun newScan() {

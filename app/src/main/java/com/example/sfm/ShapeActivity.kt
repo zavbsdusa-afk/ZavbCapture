@@ -116,6 +116,7 @@ class ShapeActivity : ComponentActivity() {
           Button({ next = "camera"; permission.launch(Manifest.permission.CAMERA) }, Modifier.fillMaxWidth()) { Text("Take photo") }
           Button({ next = "live"; permission.launch(Manifest.permission.CAMERA) }, Modifier.fillMaxWidth()) { Text("Live video detection") }
           OutlinedButton({ startActivity(Intent(this@ShapeActivity, MainActivity::class.java)) }, Modifier.fillMaxWidth()) { Text("3D scanner") }
+          OutlinedButton({ startActivity(Intent(this@ShapeActivity, CaptureActivity::class.java)) }, Modifier.fillMaxWidth()) { Text("Photo capture") }
         } else photo?.let { p ->
           Image(p.asImageBitmap(), "Selected photo", Modifier.fillMaxWidth().weight(1f))
           if (screen == "import") Button({ generate(p) }, Modifier.fillMaxWidth()) { Text("Generate 3D model") }
