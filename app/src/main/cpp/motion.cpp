@@ -30,7 +30,11 @@ extern "C" JNIEXPORT jfloatArray JNICALL Java_com_example_sfm_Motion_update(
       warpPerspective(prevImg, warped, H, img.size());
       warpPerspective(Mat(img.size(), CV_8U, Scalar(255)), valid, H, img.size(), INTER_NEAREST);
       erode(valid, valid, Mat(), Point(-1,-1), 4);
-      absdiff(img, warped, diff); threshold(diff, diff, 28, 255, THRESH_BINARY); diff &= valid;
+      // remove overall exposure shift, smooth noise, then set the threshold from the noise level
+      Mat cur, old; GaussianBlur(img, cur, Size(5,5), 0); GaussianBlur(warped, old, Size(5,5), 0);
+      add(old, Scalar(mean(cur, valid)[0] - mean(old, valid)[0]), old);
+      absdiff(cur, old, diff);
+      threshold(diff, diff, std::max(20.0, 4 * mean(diff, valid)[0]), 255, THRESH_BINARY); diff &= valid;
       changed = (float)countNonZero(diff) / diff.total();
       if (changed < 0.4f) {
         morphologyEx(diff, diff, MORPH_OPEN, Mat()); dilate(diff, diff, Mat(), Point(-1,-1), 4);

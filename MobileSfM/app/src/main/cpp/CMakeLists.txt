@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(tracker CXX)
+find_package(OpenCV REQUIRED CONFIG)
+add_library(tracker SHARED tracker.cpp motion.cpp)
+target_link_libraries(tracker OpenCV::opencv_java4)
+target_link_options(tracker PRIVATE "-Wl,-z,max-page-size=16384")

@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
       Motion.reset(); overlay.data = null; motionMode = true; running = true
     } }
     button("My scans") { showScans() }
-    setContentView(FrameLayout(this).apply { addView(preview); addView(overlay); addView(bar, FrameLayout.LayoutParams(-2, -2)) })
+    setContentView(FrameLayout(this).apply { addView(preview); addView(this@MainActivity.overlay); addView(bar, FrameLayout.LayoutParams(-2, -2)) })
     ask.launch(Manifest.permission.CAMERA)
   }
 
