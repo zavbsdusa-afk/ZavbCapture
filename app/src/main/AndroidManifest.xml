@@ -1,12 +1,18 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.CAMERA"/>
   <uses-feature android:name="android.hardware.camera"/>
-  <application android:label="SceneScan 3D" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
-    <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="landscape">
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <application android:usesCleartextTraffic="true" android:label="Shape2Mesh AI" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+    <activity android:name=".ShapeActivity" android:exported="true" android:screenOrientation="portrait">
       <intent-filter>
         <action android:name="android.intent.action.MAIN"/>
         <category android:name="android.intent.category.LAUNCHER"/>
       </intent-filter>
     </activity>
+    <activity android:name=".MainActivity" android:screenOrientation="landscape"/>
+    <provider android:name="androidx.core.content.FileProvider" android:authorities="com.example.sfm.files"
+      android:exported="false" android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/paths"/>
+    </provider>
   </application>
 </manifest>

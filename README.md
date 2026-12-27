@@ -15,3 +15,7 @@ Higher quality (dense) model on a PC with COLMAP (dense step needs an NVIDIA GPU
 Not included: bundle adjustment, loop closure, relocalisation, dense mesh on phone, GPU/NPU acceleration, IMU fusion.
 
 Moving object: press Scan moving object, keep a rigid, textured object inside the box against a plain background, and turn it slowly. Bending or deforming things will not work.
+
+## Shape2Mesh AI
+Start the backend on a PC: `sh backend/setup.sh` (first run downloads the models). Put `http://PC-IP:8000` in the app; phone and PC on the same Wi-Fi.
+The server has no login: use it only on a trusted network. Editor needs internet (Three.js CDN). Live video runs object detection only.

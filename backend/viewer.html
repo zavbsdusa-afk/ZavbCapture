@@ -1,0 +1,33 @@
+<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0;background:#1d1e22;color:#ddd;font:14px sans-serif}#bar{position:fixed;left:0;right:0;bottom:0;padding:8px}
+button{background:#33353b;color:#eee;border:0;border-radius:8px;padding:10px;margin:3px}#info{position:fixed;top:8px;left:8px}img{width:72px;margin:4px}</style>
+<div id="info">Loading…</div><div id="bar"></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {TransformControls} from 'three/addons/controls/TransformControls.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+const r = new THREE.WebGLRenderer({antialias:true}); r.setSize(innerWidth, innerHeight); document.body.prepend(r.domElement);
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, .01, 100);
+cam.position.set(0, .5, 2);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x333344, 3), new THREE.GridHelper(4, 20, 0x555555, 0x333333));
+const orbit = new OrbitControls(cam, r.domElement), gizmo = new TransformControls(cam, r.domElement), model = new THREE.Group();
+gizmo.addEventListener('dragging-changed', e => orbit.enabled = !e.value);
+scene.add(model, gizmo);
+new GLTFLoader().load('/files/JOB/model.glb', g => {
+  model.add(g.scene);
+  fetch('/files/JOB/info.json').then(x => x.json()).then(i => document.getElementById('info').innerHTML =
+    `AI estimate from one photo, not a measured scan<br>${i.vertices} vertices, ${i.faces} faces<br>Outline: ${i.outline}, flat surfaces: ${i.flat_surfaces}<br><img src="/files/JOB/depth.png"><img src="/files/JOB/edges.png">`);
+}, undefined, () => document.getElementById('info').textContent = 'Could not load model');
+const bar = document.getElementById('bar');
+const btn = (t, f) => { const b = document.createElement('button'); b.textContent = t; b.onclick = f; bar.append(b); };
+for (const [t, m] of [['Move','translate'],['Rotate','rotate'],['Scale','scale']]) btn(t, () => { gizmo.setMode(m); gizmo.attach(model); });
+btn('View', () => gizmo.detach());
+btn('Wireframe', () => model.traverse(o => { if (o.isMesh) o.material.wireframe = !o.material.wireframe; }));
+btn('Reset', () => { model.position.set(0,0,0); model.rotation.set(0,0,0); model.scale.set(1,1,1); });
+for (const f of ['glb','gltf','obj','stl']) btn('Export ' + f.toUpperCase(), () => {
+  model.updateMatrix(); location.href = `/export/JOB/${f}?m=${model.matrix.elements.join(',')}`;
+});
+r.setAnimationLoop(() => r.render(scene, cam));
+</script>
